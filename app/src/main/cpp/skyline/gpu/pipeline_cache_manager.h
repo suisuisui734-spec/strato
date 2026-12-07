@@ -16,7 +16,8 @@ namespace skyline::gpu {
         std::thread writerThread;
         std::queue<std::unique_ptr<interconnect::PipelineStateBundle>> writeQueue; //!< The queue of pipeline state bundles to be written to the cache
         std::mutex writeMutex; //!< Protects access to the write queue
-        std::condition_variable writeCondition; //!< Notifies the writer thread when the write queue is not empty
+        std::condition_variable writeCondition; //!< Notifies the writer thread when work is queued or shutdown is requested
+        bool stopping{}; //!< Protected by writeMutex; requests a graceful writer-thread shutdown
         std::string stagingPath; //!< The path to the staging pipeline cache file, which will be actively written to at runtime
         std::string mainPath; //!< The path to the main pipeline cache file
 
@@ -28,6 +29,10 @@ namespace skyline::gpu {
 
       public:
         PipelineCacheManager(const DeviceState &state, const std::string &path);
+        ~PipelineCacheManager();
+
+        PipelineCacheManager(const PipelineCacheManager &) = delete;
+        PipelineCacheManager &operator=(const PipelineCacheManager &) = delete;
 
         /**
          * @brief Queues a pipeline state bundle to be written to the cache
