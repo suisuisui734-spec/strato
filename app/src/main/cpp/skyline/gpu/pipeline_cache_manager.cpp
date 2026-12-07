@@ -34,7 +34,13 @@ namespace skyline::gpu {
             if (writeQueue.empty())
                 stream.flush();
 
-            writeCondition.wait(lock, [this] { return !writeQueue.empty(); });
+            writeCondition.wait(lock, [this] { return stopping || !writeQueue.empty(); });
+            if (writeQueue.empty() && stopping) {
+                lock.unlock();
+                stream.flush();
+                return;
+            }
+
             auto bundle{std::move(writeQueue.front())};
             writeQueue.pop();
             lock.unlock();
@@ -109,8 +115,22 @@ namespace skyline::gpu {
         writerThread = std::thread(&PipelineCacheManager::Run, this);
     }
 
+    PipelineCacheManager::~PipelineCacheManager() {
+        {
+            std::scoped_lock lock{writeMutex};
+            stopping = true;
+        }
+        writeCondition.notify_all();
+
+        if (writerThread.joinable())
+            writerThread.join();
+    }
+
     void PipelineCacheManager::QueueWrite(std::unique_ptr<interconnect::PipelineStateBundle> bundle) {
         std::scoped_lock lock{writeMutex};
+        if (stopping)
+            throw exception("Cannot queue pipeline cache data after shutdown has started");
+
         writeQueue.emplace(std::move(bundle));
         writeCondition.notify_one();
     }
